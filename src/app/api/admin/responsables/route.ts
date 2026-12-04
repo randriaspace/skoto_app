@@ -1,5 +1,7 @@
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { getMockStore } from "@/lib/supabase/mock-store";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
 
@@ -68,6 +70,90 @@ export async function POST(request: Request) {
   }
   if (!actor?.active || actor.role !== "admin") {
     return Response.json({ error: "Seul un administrateur peut gérer les Responsables." }, { status: 403 });
+  }
+
+  if (!isSupabaseConfigured()) {
+    const store = getMockStore();
+    const level = store.levels.find((l) => l.id === input.level_id);
+    if (!level) {
+      return Response.json({ error: "Le niveau sélectionné n’existe plus." }, { status: 400 });
+    }
+    if (input.action === "promote") {
+      const existing = store.members.find((m) => m.id === input.member_id);
+      if (!existing || existing.member_kind !== "member" || existing.profile_id) {
+        return Response.json({ error: "Ce membre a déjà été promu ou n’existe plus." }, { status: 409 });
+      }
+    }
+
+    const now = new Date().toISOString();
+    const userId = crypto.randomUUID();
+    store.profiles.push({
+      id: userId,
+      full_name: input.full_name,
+      role: "responsable",
+      active: true,
+      created_at: now,
+    });
+    store.emails[userId] = input.email;
+
+    let memberId: string;
+    if (input.action === "create") {
+      memberId = crypto.randomUUID();
+      store.members.push({
+        id: memberId,
+        full_name: input.full_name,
+        email: input.email,
+        birth_date: input.birth_date,
+        sex: input.sex,
+        guardian_name: input.guardian_name,
+        guardian_phone: input.guardian_phone,
+        notes: input.notes,
+        level_id: input.level_id,
+        entry_date: input.entry_date,
+        member_kind: "responsable",
+        profile_id: userId,
+        responsable_id: userId,
+        photo_url: null,
+        archived_at: null,
+        created_at: now,
+        updated_at: now,
+      });
+    } else {
+      const target = store.members.find((m) => m.id === input.member_id)!;
+      Object.assign(target, {
+        full_name: input.full_name,
+        email: input.email,
+        birth_date: input.birth_date,
+        sex: input.sex,
+        guardian_name: input.guardian_name,
+        guardian_phone: input.guardian_phone,
+        notes: input.notes,
+        level_id: input.level_id,
+        entry_date: input.entry_date,
+        member_kind: "responsable",
+        profile_id: userId,
+        responsable_id: userId,
+        updated_at: now,
+      });
+      memberId = target.id;
+    }
+
+    store.responsable_levels.push({
+      profile_id: userId,
+      level_id: input.level_id,
+      assigned_at: now,
+    });
+    store.audit_log.unshift({
+      id: crypto.randomUUID(),
+      actor_id: authData.user.id,
+      table_name: "members",
+      record_id: memberId,
+      operation: input.action === "create" ? "INSERT" : "UPDATE",
+      changed_fields: ["member_kind", "profile_id", "level_id"],
+      created_at: now,
+    });
+
+    return Response.json({ member_id: memberId }, { status: input.action === "create" ? 201 : 200 });
   }
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

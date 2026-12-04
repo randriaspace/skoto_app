@@ -213,8 +213,9 @@ async function loadActivitiesPage(filters: {
   if (filters.mode === "upcoming") activitiesQuery = activitiesQuery.gte("starts_on", today);
   if (filters.mode === "past") activitiesQuery = activitiesQuery.lt("starts_on", today);
   if (filters.mode === "calendar") {
-    const [year, month] = filters.calendarMonth.split("-").map(Number);
-    const monthStart = filters.calendarMonth;
+    const activeMonth = filters.calendarMonth || getCurrentMonth();
+    const [year, month] = activeMonth.split("-").map(Number);
+    const monthStart = activeMonth;
     const monthEnd = new Date(year, month, 0);
     const monthEndString = new Date(monthEnd.getTime() - monthEnd.getTimezoneOffset() * 60_000)
       .toISOString()
@@ -326,7 +327,7 @@ export default function ActivitiesPage() {
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
   const [mode, setMode] = useState<ActivityListMode>("upcoming");
-  const [calendarMonth, setCalendarMonth] = useState(getCurrentMonth);
+  const [calendarMonth, setCalendarMonth] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
@@ -386,6 +387,9 @@ export default function ActivitiesPage() {
 
   const changeMode = (nextMode: ActivityListMode) => {
     setPage(0);
+    if (nextMode === "calendar" && !calendarMonth) {
+      setCalendarMonth(getCurrentMonth());
+    }
     setMode(nextMode);
     setLoading(true);
   };
